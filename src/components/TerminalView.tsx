@@ -9,12 +9,23 @@ interface TerminalViewProps {
   scenarioId: string;
 }
 
+interface ScenarioDetail {
+  id: string;
+  title: string;
+  exam: string;
+  domain: string;
+  difficulty: string;
+  estimatedMinutes: number;
+  nodes: number;
+  description: string;
+  instructions: string;
+}
+
 interface LabSession {
   sessionId: string;
   scenarioId: string;
   user: string;
   status: string;
-  namespace?: string;
   message?: string;
   ttlSeconds: number;
   expiresAt?: string;
@@ -32,18 +43,109 @@ interface CheckResult {
   checks?: CheckItem[];
 }
 
+function renderInlineCode(text: string) {
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
+      return <code key={idx}>{part.slice(1, -1)}</code>;
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function InstructionsMarkdown({ markdown }: { markdown: string }) {
+  const lines = markdown.split("\n");
+  const elements: React.ReactNode[] = [];
+  let inCode = false;
+  let codeLines: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim().startsWith("```")) {
+      if (!inCode) {
+        inCode = true;
+        codeLines = [];
+      } else {
+        inCode = false;
+        elements.push(
+          <pre key={"code-" + i}>
+            <code>{codeLines.join("\n")}</code>
+          </pre>
+        );
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(line);
+      continue;
+    }
+    if (line.startsWith("# ")) {
+      elements.push(
+        <h2 key={i} style={{ margin: "0 0 0.5rem", fontSize: "1.15rem" }}>
+          {line.slice(2)}
+        </h2>
+      );
+    } else if (line.startsWith("## ")) {
+      elements.push(
+        <h3 key={i} style={{ margin: "0.95rem 0 0.4rem", fontSize: "0.95rem", color: "var(--accent)" }}>
+          {line.slice(3)}
+        </h3>
+      );
+    } else if (/^\d+\.\s+/.test(line)) {
+      elements.push(
+        <p key={i} style={{ margin: "0.35rem 0", fontSize: "0.88rem", lineHeight: 1.55 }}>
+          {renderInlineCode(line)}
+        </p>
+      );
+    } else if (line.trim().startsWith("- ")) {
+      elements.push(
+        <p key={i} style={{ margin: "0.25rem 0 0.25rem 0.9rem", fontSize: "0.86rem", lineHeight: 1.5, color: "var(--muted)" }}>
+          &bull; {renderInlineCode(line.trim().slice(2))}
+        </p>
+      );
+    } else if (line.trim() !== "") {
+      elements.push(
+        <p key={i} style={{ margin: "0.4rem 0", fontSize: "0.88rem", lineHeight: 1.55, color: "var(--muted)" }}>
+          {renderInlineCode(line.replace(/\*\*(.*?)\*\*/g, "$1"))}
+        </p>
+      );
+    }
+  }
+  return <div>{elements}</div>;
+}
+
 export default function TerminalView({ scenarioId }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
+  const [scenario, setScenario] = useState<ScenarioDetail | null>(null);
   const [session, setSession] = useState<LabSession | null>(null);
   const [wsState, setWsState] = useState<"disconnected" | "connecting" | "connected">("disconnected");
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function fetchScenario() {
+      try {
+        const res = await fetch(`/api/v1/scenarios/${encodeURIComponent(scenarioId)}`);
+        if (res.ok) {
+          const data = (await res.json()) as ScenarioDetail;
+          if (active) setScenario(data);
+        }
+      } catch {
+        // fallback to minimal view
+      }
+    }
+    void fetchScenario();
+    return () => {
+      active = false;
+    };
+  }, [scenarioId]);
 
   const sendResize = useCallback(() => {
     const ws = wsRef.current;
@@ -53,7 +155,6 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     }
   }, []);
 
-  // Mount xterm.js once
   useEffect(() => {
     let disposed = false;
     let cleanup: (() => void) | undefined;
@@ -82,9 +183,9 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
       termRef.current = term;
       fitRef.current = fitAddon;
 
-      term.writeln("g-lab Kubernetes Lab Simulator");
+      term.writeln("KubeLab Interactive Terminal");
       term.writeln(`Scenario: ${scenarioId}`);
-      term.writeln('Click "Start Lab" to provision your isolated vCluster.');
+      term.writeln('Click "Start Lab" to launch your dedicated Kubernetes cluster.');
 
       const onData = term.onData((data) => {
         const ws = wsRef.current;
@@ -116,7 +217,6 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     };
   }, [scenarioId, sendResize]);
 
-  // Poll session status while Provisioning
   useEffect(() => {
     if (!session || session.status === "Ready" || session.status === "Expired" || session.status === "Failed") {
       return;
@@ -140,7 +240,6 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     return () => window.clearInterval(timer);
   }, [session]);
 
-  // Connect WebSocket when session becomes Ready
   useEffect(() => {
     if (!session || session.status !== "Ready") {
       return;
@@ -152,14 +251,14 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${proto}//${window.location.host}/ws/labs/${encodeURIComponent(session.sessionId)}`;
     setWsState("connecting");
-    termRef.current?.writeln(`\r\nConnecting to vCluster (${session.sessionId})...`);
+    termRef.current?.writeln(`\r\nConnecting to cluster (${session.sessionId})...`);
 
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {
       setWsState("connected");
-      termRef.current?.writeln("Connected! Try: kubectl get pods\r\n");
+      termRef.current?.writeln("Connected! Try: kubectl get nodes\r\n");
       fitRef.current?.fit();
       sendResize();
       ws.send("\n");
@@ -212,7 +311,7 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
       const created = (await res.json()) as LabSession;
       setSession(created);
       termRef.current?.clear();
-      termRef.current?.writeln(`Provisioning isolated vCluster (${created.sessionId})... this takes ~20-40s.`);
+      termRef.current?.writeln(`Provisioning dedicated Kubernetes cluster (${created.sessionId})... this takes ~25-45s.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to start lab");
     } finally {
@@ -245,15 +344,16 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     if (!session) return;
     setBusy(true);
     setErrorMsg(null);
-    wsRef.current?.close();
-    wsRef.current = null;
     try {
+      wsRef.current?.close();
+      wsRef.current = null;
       await fetch(`/api/v1/labs/${encodeURIComponent(session.sessionId)}`, {
         method: "DELETE",
       });
-      termRef.current?.writeln(`\r\nEnded lab session ${session.sessionId}. Namespace is being deleted.`);
+      termRef.current?.writeln("\r\nLab session terminated and resources cleaned up.");
       setSession(null);
       setCheckResult(null);
+      setWsState("disconnected");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to end lab");
     } finally {
@@ -261,156 +361,122 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     }
   }
 
-  const statusColor =
-    session?.status === "Ready"
-      ? "#22c55e"
-      : session?.status === "Failed" || session?.status === "Expired"
-        ? "#ef4444"
-        : "#f59e0b";
-
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-      <div
-        style={{
-          padding: "0.85rem 1rem",
-          borderRadius: "8px",
-          border: "1px solid var(--border)",
-          background: "rgba(255,255,255,0.03)",
-        }}
-      >
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
-            <span
+    <div className="workspace-grid">
+      <aside className="card" style={{ maxHeight: "76vh", overflowY: "auto" }}>
+        {scenario ? (
+          <>
+            <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.65rem" }}>
+              <span className={`badge ${scenario.exam === "CKS" ? "badge-cks" : ""}`}>{scenario.exam}</span>
+              <span className="badge badge-muted">{scenario.domain}</span>
+              <span className={`badge ${scenario.nodes >= 2 ? "badge-multi" : "badge-muted"}`}>
+                {scenario.nodes} {scenario.nodes === 1 ? "node" : "nodes"}
+              </span>
+              <span className="badge badge-muted">{scenario.estimatedMinutes}m</span>
+            </div>
+            <InstructionsMarkdown markdown={scenario.instructions || scenario.description} />
+          </>
+        ) : (
+          <p style={{ color: "var(--muted)", margin: 0 }}>Loading instructions for {scenarioId}...</p>
+        )}
+      </aside>
+
+      <div>
+        <div className="card" style={{ marginBottom: "0.85rem" }}>
+          <div style={{ display: "flex", gap: "0.65rem", alignItems: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={startLab}
+              disabled={busy || (session !== null && session.status !== "Expired" && session.status !== "Failed")}
+              style={{ opacity: busy ? 0.6 : 1 }}
+            >
+              {busy ? "Working..." : "Start Lab"}
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              onClick={checkSolution}
+              disabled={!session || session.status !== "Ready" || checking}
               style={{
-                display: "inline-block",
-                padding: "0.2rem 0.6rem",
-                borderRadius: "999px",
-                fontSize: "0.8rem",
-                fontWeight: 600,
-                background: session ? statusColor : "#475569",
-                color: "#0b1020",
+                background: "#22c55e",
+                color: "#052e16",
+                opacity: !session || session.status !== "Ready" || checking ? 0.45 : 1,
               }}
             >
-              {session ? session.status : "Idle"}
+              {checking ? "Checking..." : "Check Solution"}
+            </button>
+
+            <button
+              type="button"
+              className="btn"
+              onClick={endLab}
+              disabled={!session || busy}
+              style={{
+                background: "#ef4444",
+                color: "#fff",
+                opacity: !session || busy ? 0.45 : 1,
+              }}
+            >
+              End Lab
+            </button>
+
+            <span className="badge" style={{ marginLeft: "auto" }}>
+              {session ? `${session.status} | WS: ${wsState}` : "Idle"}
             </span>
-            {session && (
-              <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
-                <code>{session.sessionId}</code>
-                {session.expiresAt ? ` · Expires ${new Date(session.expiresAt).toLocaleTimeString()}` : ""}
-                {wsState === "connected" ? " · WS connected" : ""}
-              </span>
-            )}
           </div>
 
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            {!session || session.status === "Expired" || session.status === "Failed" ? (
-              <button
-                type="button"
-                onClick={startLab}
-                disabled={busy}
-                style={{
-                  padding: "0.45rem 0.9rem",
-                  borderRadius: "6px",
-                  border: "none",
-                  background: "#3b82f6",
-                  color: "#fff",
-                  fontWeight: 600,
-                  cursor: busy ? "wait" : "pointer",
-                }}
-              >
-                {busy ? "Starting..." : "Start Lab"}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={checkSolution}
-                  disabled={checking || session.status !== "Ready"}
-                  style={{
-                    padding: "0.45rem 0.9rem",
-                    borderRadius: "6px",
-                    border: "none",
-                    background: session.status === "Ready" ? "#22c55e" : "#334155",
-                    color: session.status === "Ready" ? "#052e16" : "#94a3b8",
-                    fontWeight: 600,
-                    cursor: session.status === "Ready" && !checking ? "pointer" : "not-allowed",
-                  }}
-                >
-                  {checking ? "Checking..." : "Check Solution"}
-                </button>
-                <button
-                  type="button"
-                  onClick={endLab}
-                  disabled={busy}
-                  style={{
-                    padding: "0.45rem 0.9rem",
-                    borderRadius: "6px",
-                    border: "1px solid #ef4444",
-                    background: "transparent",
-                    color: "#f87171",
-                    fontWeight: 600,
-                    cursor: busy ? "wait" : "pointer",
-                  }}
-                >
-                  End Lab
-                </button>
-              </>
-            )}
-          </div>
+          {session?.message && session.status !== "Ready" && (
+            <div style={{ marginTop: "0.55rem", fontSize: "0.84rem", color: "var(--muted)" }}>
+              Status: {session.message}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div style={{ marginTop: "0.55rem", color: "var(--danger)", fontSize: "0.86rem" }}>
+              Error: {errorMsg}
+            </div>
+          )}
+
+          {checkResult && (
+            <div
+              style={{
+                marginTop: "0.65rem",
+                padding: "0.65rem 0.85rem",
+                borderRadius: "6px",
+                border: `1px solid ${checkResult.passed ? "#22c55e" : "#f59e0b"}`,
+                background: checkResult.passed ? "rgba(34,197,94,0.12)" : "rgba(245,158,11,0.12)",
+                fontSize: "0.85rem",
+              }}
+            >
+              <strong>{checkResult.passed ? "PASS" : "NOT YET"}:</strong> {checkResult.message}
+              {checkResult.checks && checkResult.checks.length > 0 && (
+                <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.2rem" }}>
+                  {checkResult.checks.map((c) => (
+                    <li key={c.name}>
+                      {c.passed ? "[OK]" : "[FAIL]"} <code>{c.name}</code>: {c.detail}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
 
-        {scenarioId === "k8s-crashloop-debug" && (
-          <div style={{ marginTop: "0.75rem", fontSize: "0.9rem", color: "var(--muted)", lineHeight: 1.5 }}>
-            <strong style={{ color: "inherit" }}>Mission:</strong> Deployment <code>web-app</code> in{" "}
-            <code>default</code> is in <code>CrashLoopBackOff</code>. Inspect with{" "}
-            <code>kubectl get pods</code> and <code>kubectl logs -l app=web-app</code>, fix the env var{" "}
-            (<code>kubectl set env deploy/web-app APP_MODE=production</code>), then click <strong>Check Solution</strong>.
-          </div>
-        )}
-
-        {errorMsg && (
-          <div style={{ marginTop: "0.5rem", color: "#f87171", fontSize: "0.85rem" }}>
-            Error: {errorMsg}
-          </div>
-        )}
-
-        {checkResult && (
-          <div
-            style={{
-              marginTop: "0.65rem",
-              padding: "0.6rem 0.8rem",
-              borderRadius: "6px",
-              border: `1px solid ${checkResult.passed ? "#22c55e" : "#f59e0b"}`,
-              background: checkResult.passed ? "rgba(34,197,94,0.12)" : "rgba(245,158,11,0.12)",
-              fontSize: "0.85rem",
-            }}
-          >
-            <strong>{checkResult.passed ? "PASS" : "NOT YET"}:</strong> {checkResult.message}
-            {checkResult.checks && checkResult.checks.length > 0 && (
-              <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.2rem" }}>
-                {checkResult.checks.map((c) => (
-                  <li key={c.name}>
-                    {c.passed ? "[OK]" : "[FAIL]"} <code>{c.name}</code>: {c.detail}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        <div
+          ref={containerRef}
+          style={{
+            height: "520px",
+            width: "100%",
+            borderRadius: "8px",
+            overflow: "hidden",
+            border: "1px solid var(--border)",
+            background: "#080c18",
+            padding: "0.5rem",
+          }}
+        />
       </div>
-
-      <div
-        ref={containerRef}
-        style={{
-          height: "460px",
-          width: "100%",
-          borderRadius: "8px",
-          overflow: "hidden",
-          border: "1px solid var(--border)",
-          background: "#080c18",
-          padding: "0.5rem",
-        }}
-      />
     </div>
   );
 }

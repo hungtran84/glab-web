@@ -11,22 +11,20 @@ export default async function TerminalPage({ searchParams }: TerminalPageProps) 
   const params = await searchParams;
   const scenarioId = params.scenario ?? "k8s-crashloop-debug";
 
-  // Middleware already redirects anonymous visitors; this is a second guard.
   const session = await auth();
   if (!session?.user?.email) {
     redirect("/signin?callbackUrl=" + encodeURIComponent("/terminal?scenario=" + scenarioId));
   }
 
   return (
-    <main className="container">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
+    <main className="workspace-container">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.85rem", gap: "1rem", flexWrap: "wrap" }}>
         <div>
-          <h1 style={{ margin: 0 }}>Lab Terminal</h1>
-          <p style={{ color: "var(--muted)", margin: "0.25rem 0 0" }}>
-            Scenario: <code>{scenarioId}</code>
-          </p>
+          <Link href="/" style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
+            &larr; Back to Lab Catalog
+          </Link>
         </div>
-        <Link href="/">Back to Scenarios</Link>
+        <code style={{ fontSize: "0.82rem", color: "var(--muted)" }}>{scenarioId}</code>
       </div>
       <TerminalView scenarioId={scenarioId} />
     </main>

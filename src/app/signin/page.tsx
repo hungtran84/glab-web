@@ -8,7 +8,6 @@ interface SignInPageProps {
 
 function safeCallback(raw: string | undefined): string {
   if (!raw) return "/";
-  // Only allow relative paths on this origin.
   if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
   try {
     const u = new URL(raw);
@@ -29,19 +28,19 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
 
   return (
     <main className="container" style={{ maxWidth: 460 }}>
-      <h1>Sign in to g-lab</h1>
-      <p style={{ color: "var(--muted)" }}>Use your Google account to start a hands-on Kubernetes lab.</p>
+      <h1>Sign in to KubeLab</h1>
+      <p style={{ color: "var(--muted)" }}>Use your Google account to launch hands-on Kubernetes practice labs.</p>
       {params.error && (
         <p style={{ color: "#f87171" }}>Sign-in failed ({params.error}). Please try again.</p>
       )}
-      <section className="card">
+      <section className="card" style={{ marginTop: "1rem" }}>
         <form
           action={async () => {
             "use server";
             await signIn("google", { redirectTo: callbackUrl });
           }}
         >
-          <button type="submit" className="btn" style={{ width: "100%", border: "none", cursor: "pointer", fontSize: "1rem" }}>
+          <button type="submit" className="btn" style={{ width: "100%", fontSize: "1rem" }}>
             Continue with Google
           </button>
         </form>
@@ -51,15 +50,16 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
               "use server";
               await signIn("github", { redirectTo: callbackUrl });
             }}
+            style={{ marginTop: "0.75rem" }}
           >
-            <button type="submit" className="btn" style={{ width: "100%", border: "none", cursor: "pointer", fontSize: "1rem" }}>
+            <button type="submit" className="btn" style={{ width: "100%", fontSize: "1rem" }}>
               Continue with GitHub
             </button>
           </form>
         )}
       </section>
       <p style={{ marginTop: "1rem" }}>
-        <Link href="/">Back to scenarios</Link>
+        <Link href="/">Back to lab catalog</Link>
       </p>
     </main>
   );
