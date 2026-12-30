@@ -84,7 +84,7 @@ jobs:
 
       - name: Scan local image with Trivy (PR)
         if: github.event_name == 'pull_request'
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: glab-web:pr-${{ steps.meta.outputs.sha_tag }}
           format: table
@@ -125,7 +125,7 @@ jobs:
 
       - name: Scan pushed image with Trivy (main)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ vars.GAR_REGISTRY }}/glab-web:${{ steps.meta.outputs.sha_tag }}
           format: table
