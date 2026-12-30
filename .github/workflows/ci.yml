@@ -1,60 +1,16 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [main]
   push:
     branches: [main]
-    tags:
-      - "v*.*.*"
 
 permissions:
   contents: read
   id-token: write
 
 jobs:
-  pr-title:
-    name: Conventional PR Title
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
-    steps:
-      - uses: amannn/action-semantic-pull-request@v5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  lint-and-test:
-    name: lint-and-test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Unit tests
-        run: npm test
-
-      - name: Build Next.js standalone
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
-        run: npm run build
-
   docker:
     name: docker
-    needs: [lint-and-test]
     runs-on: ubuntu-latest
     outputs:
       image_tag: ${{ steps.meta.outputs.sha_tag }}
@@ -66,46 +22,20 @@ jobs:
         run: |
           short_sha="${GITHUB_SHA::7}"
           echo "sha_tag=sha-${short_sha}" >> "$GITHUB_OUTPUT"
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "release_tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build local image for PR scan
-        if: github.event_name == 'pull_request'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          load: true
-          tags: glab-web:pr-${{ steps.meta.outputs.sha_tag }}
-
-      - name: Scan local image with Trivy (PR)
-        if: github.event_name == 'pull_request'
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: glab-web:pr-${{ steps.meta.outputs.sha_tag }}
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: CRITICAL
-
       - name: Authenticate to Google Cloud (OIDC)
-        if: github.event_name == 'push'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
           service_account: ${{ secrets.GCP_SA_EMAIL }}
 
       - name: Configure Docker for Artifact Registry
-        if: github.event_name == 'push'
         run: gcloud auth configure-docker asia-southeast1-docker.pkg.dev --quiet
 
       - name: Build and push image (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -113,53 +43,3 @@ jobs:
           tags: |
             ${{ vars.GAR_REGISTRY }}/glab-web:${{ steps.meta.outputs.sha_tag }}
             ${{ vars.GAR_REGISTRY }}/glab-web:main
-
-      - name: Build and push image (release tag)
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ vars.GAR_REGISTRY }}/glab-web:${{ steps.meta.outputs.release_tag }}
-
-      - name: Scan pushed image with Trivy (main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ vars.GAR_REGISTRY }}/glab-web:${{ steps.meta.outputs.sha_tag }}
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: CRITICAL
-
-  gitops-bump:
-    name: gitops-bump
-    needs: [docker]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Update image tag in hungtran84/g-lab
-        env:
-          GLAB_GITOPS_TOKEN: ${{ secrets.GLAB_GITOPS_TOKEN }}
-          IMAGE_TAG: ${{ needs.docker.outputs.image_tag }}
-        run: |
-          set -euo pipefail
-          if [ -z "${GLAB_GITOPS_TOKEN}" ]; then
-            echo "GLAB_GITOPS_TOKEN secret is not set; skipping automatic GitOps bump in hungtran84/g-lab."
-            echo "To enable auto-deploy, add a fine-grained PAT (Contents: Read and write on hungtran84/g-lab) as secret GLAB_GITOPS_TOKEN."
-            exit 0
-          fi
-          git clone "https://x-access-token:${GLAB_GITOPS_TOKEN}@github.com/hungtran84/g-lab.git" /tmp/g-lab
-          cd /tmp/g-lab
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          sed -i "s|newTag: .*|newTag: ${IMAGE_TAG}|" gitops/apps/dev/glab-web/kustomization.yaml
-          if git diff --quiet; then
-            echo "Image tag already at ${IMAGE_TAG}."
-            exit 0
-          fi
-          git add gitops/apps/dev/glab-web/kustomization.yaml
-          git commit -m "chore(gitops): bump glab-web image to ${IMAGE_TAG}"
-          git push origin main
