@@ -11,13 +11,15 @@ export default async function TerminalPage({ searchParams }: TerminalPageProps) 
 
   return (
     <main className="container">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1 style={{ margin: 0 }}>Lab Terminal</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
+        <div>
+          <h1 style={{ margin: 0 }}>Lab Terminal</h1>
+          <p style={{ color: "var(--muted)", margin: "0.25rem 0 0" }}>
+            Scenario: <code>{scenarioId}</code>
+          </p>
+        </div>
         <Link href="/">Back to Scenarios</Link>
       </div>
-      <p style={{ color: "var(--muted)" }}>
-        Active scenario: <code>{scenarioId}</code>
-      </p>
       <TerminalView scenarioId={scenarioId} />
     </main>
   );
