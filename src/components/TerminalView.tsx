@@ -197,6 +197,14 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scenarioId }),
       });
+      if (res.status === 401) {
+        window.location.href = "/signin?callbackUrl=" + encodeURIComponent("/terminal?scenario=" + scenarioId);
+        return;
+      }
+      if (res.status === 429) {
+        setErrorMsg("Hết chỗ, thử lại sau");
+        return;
+      }
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { message?: string };
         throw new Error(errBody.message ?? `HTTP ${res.status}`);

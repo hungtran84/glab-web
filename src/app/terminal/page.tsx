@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import TerminalView from "@/components/TerminalView";
+import { auth } from "@/auth";
 
 interface TerminalPageProps {
   searchParams: Promise<{ scenario?: string }>;
@@ -8,6 +10,12 @@ interface TerminalPageProps {
 export default async function TerminalPage({ searchParams }: TerminalPageProps) {
   const params = await searchParams;
   const scenarioId = params.scenario ?? "k8s-crashloop-debug";
+
+  // Middleware already redirects anonymous visitors; this is a second guard.
+  const session = await auth();
+  if (!session?.user?.email) {
+    redirect("/signin?callbackUrl=" + encodeURIComponent("/terminal?scenario=" + scenarioId));
+  }
 
   return (
     <main className="container">
