@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import TurnstileWidget, { type TurnstileHandle } from "@/components/TurnstileWidget";
 
 interface TerminalViewProps {
   scenarioId: string;
+  /** Bot protection for Start Lab. Off unless the deployment enables it. */
+  turnstile?: { enabled: boolean; siteKey: string };
 }
 
 interface ScenarioDetail {
@@ -142,7 +145,7 @@ function InstructionsMarkdown({ markdown }: { markdown: string }) {
   return <div>{elements}</div>;
 }
 
-export default function TerminalView({ scenarioId }: TerminalViewProps) {
+export default function TerminalView({ scenarioId, turnstile }: TerminalViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -158,6 +161,9 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
   const [waitingIndex, setWaitingIndex] = useState(0);
   const scenarioRef = useRef<ScenarioDetail | null>(null);
   scenarioRef.current = scenario;
+  const turnstileEnabled = !!turnstile?.enabled && !!turnstile.siteKey;
+  const turnstileRef = useRef<TurnstileHandle | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
 
   const waiting =
     !!session && session.status !== "Ready" && session.status !== "Expired" && session.status !== "Failed";
@@ -336,6 +342,14 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
   }, [session, sendResize]);
 
   async function startLab() {
+    let token = "";
+    if (turnstileEnabled) {
+      token = turnstileRef.current?.getToken() || turnstileToken;
+      if (!token) {
+        setErrorMsg("Please wait for the verification to finish, then click Start Lab again.");
+        return;
+      }
+    }
     setBusy(true);
     setErrorMsg(null);
     setCheckResult(null);
@@ -346,7 +360,7 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
       const res = await fetch("/api/v1/labs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenarioId }),
+        body: JSON.stringify(turnstileEnabled ? { scenarioId, turnstileToken: token } : { scenarioId }),
       });
       if (res.status === 401) {
         window.location.href = "/signin?callbackUrl=" + encodeURIComponent("/terminal?scenario=" + scenarioId);
@@ -367,6 +381,8 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to start lab");
     } finally {
+      // Tokens are single-use: always get a fresh one for the next attempt.
+      if (turnstileEnabled) turnstileRef.current?.reset();
       setBusy(false);
     }
   }
@@ -478,6 +494,10 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
               {session ? `${session.status} | Terminal: ${waiting ? "waiting" : wsState}` : "Idle"}
             </span>
           </div>
+
+          {turnstileEnabled && (
+            <TurnstileWidget ref={turnstileRef} siteKey={turnstile!.siteKey} onTokenChange={setTurnstileToken} />
+          )}
 
           {session && session.status !== "Ready" && (
             <div style={{ marginTop: "0.55rem", fontSize: "0.84rem", color: "var(--muted)" }}>

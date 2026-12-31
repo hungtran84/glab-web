@@ -16,6 +16,12 @@ export default async function TerminalPage({ searchParams }: TerminalPageProps) 
     redirect("/signin?callbackUrl=" + encodeURIComponent("/terminal?scenario=" + scenarioId));
   }
 
+  // Read at request time so one image works with or without bot protection.
+  const turnstile = {
+    enabled: process.env.TURNSTILE_ENABLED === "true",
+    siteKey: process.env.TURNSTILE_SITE_KEY ?? "",
+  };
+
   return (
     <main className="workspace-container">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.85rem", gap: "1rem", flexWrap: "wrap" }}>
@@ -26,7 +32,7 @@ export default async function TerminalPage({ searchParams }: TerminalPageProps) 
         </div>
         <code style={{ fontSize: "0.82rem", color: "var(--muted)" }}>{scenarioId}</code>
       </div>
-      <TerminalView scenarioId={scenarioId} />
+      <TerminalView scenarioId={scenarioId} turnstile={turnstile} />
     </main>
   );
 }
