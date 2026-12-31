@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { auth, signOut } from "@/auth";
+import CoinBadge from "@/components/CoinBadge";
 
 export default async function UserMenu() {
   const session = await auth();
@@ -14,21 +15,33 @@ export default async function UserMenu() {
   }
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-      {user.image ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={user.image}
-          alt=""
-          width={28}
-          height={28}
-          referrerPolicy="no-referrer"
-          style={{ borderRadius: "50%" }}
-        />
-      ) : null}
-      <span style={{ fontSize: "0.85rem", color: "var(--muted)" }} title={user.email}>
-        {user.name ?? user.email}
-      </span>
+    <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+      <CoinBadge />
+      <Link
+        href="/profile"
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.5rem",
+          textDecoration: "none",
+          color: "var(--muted)",
+          fontSize: "0.85rem",
+        }}
+        title={user.email}
+      >
+        {user.image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={user.image}
+            alt=""
+            width={28}
+            height={28}
+            referrerPolicy="no-referrer"
+            style={{ borderRadius: "50%" }}
+          />
+        ) : null}
+        <span>{user.name ?? user.email}</span>
+      </Link>
       <form
         action={async () => {
           "use server";

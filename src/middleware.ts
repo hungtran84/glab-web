@@ -15,7 +15,7 @@ export default auth(async (req) => {
   const secure = origin.startsWith("https://");
   const email = req.auth?.user?.email ?? "";
 
-  if (pathname.startsWith("/terminal") && !email) {
+  if ((pathname.startsWith("/terminal") || pathname.startsWith("/profile")) && !email) {
     const signInUrl = new URL("/signin", origin);
     signInUrl.searchParams.set("callbackUrl", pathname + search);
     return NextResponse.redirect(signInUrl);
@@ -30,6 +30,7 @@ export default auth(async (req) => {
       name: req.auth?.user?.name,
       sub: req.auth?.user?.id ?? email,
       provider,
+      image: req.auth?.user?.image,
     });
     res.cookies.set(IDENTITY_COOKIE, token, {
       httpOnly: true,
@@ -45,7 +46,5 @@ export default auth(async (req) => {
 });
 
 export const config = {
-  // Page routes only. /api/auth/* is handled by Auth.js, /api/healthz stays open,
-  // and /api/v1/* plus /ws/* are served by glab-api, which verifies glab_identity itself.
-  matcher: ["/", "/terminal/:path*", "/signin"],
+  matcher: ["/", "/terminal/:path*", "/profile", "/profile/:path*", "/signin"],
 };

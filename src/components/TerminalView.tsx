@@ -20,6 +20,7 @@ interface ScenarioDetail {
   difficulty: string;
   estimatedMinutes: number;
   nodes: number;
+  cost?: number;
   description: string;
   instructions: string;
 }
@@ -164,9 +165,40 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
   const turnstileEnabled = !!turnstile?.enabled && !!turnstile.siteKey;
   const turnstileRef = useRef<TurnstileHandle | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [creditsEnabled, setCreditsEnabled] = useState(false);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [confirmStart, setConfirmStart] = useState(false);
+
+  const refreshBalance = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/me", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { enabled?: boolean; user?: { balance?: number } };
+      if (data.enabled && typeof data.user?.balance === "number") {
+        setCreditsEnabled(true);
+        setBalance(data.user.balance);
+      } else {
+        setCreditsEnabled(false);
+        setBalance(null);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBalance();
+  }, [refreshBalance]);
 
   const waiting =
     !!session && session.status !== "Ready" && session.status !== "Expired" && session.status !== "Failed" && session.status !== "Interrupted";
+
+  useEffect(() => {
+    if (session?.status === "Interrupted" || session?.status === "Failed") {
+      void refreshBalance();
+      window.dispatchEvent(new Event("kubelab:balance-changed"));
+    }
+  }, [session?.status, refreshBalance]);
 
   useEffect(() => {
     if (!waiting) {
@@ -368,6 +400,19 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
         window.location.href = "/signin?callbackUrl=" + encodeURIComponent("/terminal?scenario=" + scenarioId);
         return;
       }
+      if (res.status === 402) {
+        const errBody = (await res.json().catch(() => ({}))) as { balance?: number; cost?: number; message?: string };
+        if (typeof errBody.balance === "number") setBalance(errBody.balance);
+        window.dispatchEvent(new Event("kubelab:balance-changed"));
+        const need = errBody.cost ?? scenario?.cost;
+        const have = errBody.balance ?? balance;
+        setErrorMsg(
+          typeof need === "number" && typeof have === "number"
+            ? `Not enough coins to start this lab (need ${need} coins, you have ${have}).`
+            : (errBody.message ?? "Not enough coins to start this lab.")
+        );
+        return;
+      }
       if (res.status === 429) {
         setErrorMsg("Hết chỗ, thử lại sau");
         return;
@@ -378,6 +423,9 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
       }
       const created = (await res.json()) as LabSession;
       setSession(created);
+      setConfirmStart(false);
+      void refreshBalance();
+      window.dispatchEvent(new Event("kubelab:balance-changed"));
       termRef.current?.clear();
       termRef.current?.writeln(PREPARING_LINE);
     } catch (err) {
@@ -424,6 +472,8 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
       setSession(null);
       setCheckResult(null);
       setWsState("disconnected");
+      void refreshBalance();
+      window.dispatchEvent(new Event("kubelab:balance-changed"));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to end lab");
     } finally {
@@ -443,6 +493,11 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
                 {scenario.nodes} {scenario.nodes === 1 ? "node" : "nodes"}
               </span>
               <span className="badge badge-muted">{scenario.estimatedMinutes}m</span>
+              {typeof scenario.cost === "number" && scenario.cost > 0 && (
+                <span className="badge" style={{ background: "rgba(56,189,248,0.14)", color: "var(--accent)" }}>
+                  {scenario.cost} {scenario.cost === 1 ? "coin" : "coins"}
+                </span>
+              )}
             </div>
             <InstructionsMarkdown markdown={scenario.instructions || scenario.description} />
           </>
@@ -457,11 +512,22 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
             <button
               type="button"
               className="btn"
-              onClick={startLab}
+              onClick={() => {
+                if (creditsEnabled && scenario?.cost && !confirmStart) {
+                  setErrorMsg(null);
+                  setConfirmStart(true);
+                  return;
+                }
+                void startLab();
+              }}
               disabled={busy || (session !== null && session.status !== "Expired" && session.status !== "Failed" && session.status !== "Interrupted")}
               style={{ opacity: busy ? 0.6 : 1 }}
             >
-              {busy ? "Working..." : "Start Lab"}
+              {busy
+                ? "Working..."
+                : creditsEnabled && scenario?.cost
+                  ? `Start Lab (−${scenario.cost} ${scenario.cost === 1 ? "coin" : "coins"})`
+                  : "Start Lab"}
             </button>
 
             <button
@@ -496,6 +562,58 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
               {session ? `${session.status} | Terminal: ${waiting ? "waiting" : wsState}` : "Idle"}
             </span>
           </div>
+
+          {confirmStart && creditsEnabled && scenario?.cost && (
+            <div
+              style={{
+                marginTop: "0.65rem",
+                padding: "0.65rem 0.85rem",
+                borderRadius: "6px",
+                border: "1px solid var(--border)",
+                background: "rgba(56, 189, 248, 0.08)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.75rem",
+                flexWrap: "wrap",
+                fontSize: "0.86rem",
+              }}
+            >
+              <span>
+                Start this lab for <strong>{scenario.cost} coins</strong>?
+                {balance !== null && (
+                  <span style={{ color: "var(--muted)", marginLeft: "0.4rem" }}>
+                    (Balance: {balance} coins)
+                  </span>
+                )}
+              </span>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ marginTop: 0, padding: "0.35rem 0.75rem" }}
+                  disabled={busy}
+                  onClick={() => void startLab()}
+                >
+                  Confirm (−{scenario.cost} coins)
+                </button>
+                <button
+                  type="button"
+                  style={{
+                    padding: "0.35rem 0.75rem",
+                    borderRadius: "6px",
+                    border: "1px solid var(--border)",
+                    background: "transparent",
+                    color: "var(--text)",
+                    cursor: "pointer",
+                  }}
+                  onClick={() => setConfirmStart(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {turnstileEnabled && (
             <TurnstileWidget ref={turnstileRef} siteKey={turnstile!.siteKey} onTokenChange={setTurnstileToken} />

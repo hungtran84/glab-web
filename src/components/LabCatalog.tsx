@@ -12,6 +12,7 @@ export interface ScenarioSummary {
   estimatedMinutes: number;
   nodes: number;
   ttlSeconds: number;
+  cost?: number;
   description: string;
 }
 
@@ -208,6 +209,11 @@ export default function LabCatalog() {
                   {scenario.nodes} {scenario.nodes === 1 ? "node" : "nodes"}
                 </span>
                 <span className="badge badge-muted">{scenario.estimatedMinutes}m</span>
+                {typeof scenario.cost === "number" && scenario.cost > 0 && (
+                  <span className="badge" style={{ background: "rgba(56,189,248,0.14)", color: "var(--accent)" }}>
+                    {scenario.cost} {scenario.cost === 1 ? "coin" : "coins"}
+                  </span>
+                )}
               </div>
 
               <h2 style={{ margin: "0 0 0.3rem", fontSize: "1.05rem", lineHeight: 1.35 }}>

@@ -16,6 +16,7 @@ export interface IdentityInput {
   name?: string | null;
   sub?: string | null;
   provider?: string | null;
+  image?: string | null;
 }
 
 export async function signIdentityToken(secret: string, id: IdentityInput): Promise<string> {
@@ -28,6 +29,7 @@ export async function signIdentityToken(secret: string, id: IdentityInput): Prom
     email: id.email.toLowerCase(),
     name: id.name ?? "",
     provider: id.provider ?? "google",
+    image: id.image ?? "",
     iat: now,
     exp: now + IDENTITY_TTL_SECONDS,
   };
