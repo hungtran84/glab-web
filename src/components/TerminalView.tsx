@@ -166,7 +166,7 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
   const [turnstileToken, setTurnstileToken] = useState("");
 
   const waiting =
-    !!session && session.status !== "Ready" && session.status !== "Expired" && session.status !== "Failed";
+    !!session && session.status !== "Ready" && session.status !== "Expired" && session.status !== "Failed" && session.status !== "Interrupted";
 
   useEffect(() => {
     if (!waiting) {
@@ -275,7 +275,9 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
   }, [scenarioId, sendResize]);
 
   useEffect(() => {
-    if (!session || session.status === "Ready" || session.status === "Expired" || session.status === "Failed") {
+    // Keep polling a Ready session so an interruption (for example a
+    // preempted Spot node) becomes visible.
+    if (!session || session.status === "Expired" || session.status === "Failed" || session.status === "Interrupted") {
       return;
     }
     const timer = window.setInterval(async () => {
@@ -456,7 +458,7 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
               type="button"
               className="btn"
               onClick={startLab}
-              disabled={busy || (session !== null && session.status !== "Expired" && session.status !== "Failed")}
+              disabled={busy || (session !== null && session.status !== "Expired" && session.status !== "Failed" && session.status !== "Interrupted")}
               style={{ opacity: busy ? 0.6 : 1 }}
             >
               {busy ? "Working..." : "Start Lab"}
@@ -501,7 +503,7 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
 
           {session && session.status !== "Ready" && (
             <div style={{ marginTop: "0.55rem", fontSize: "0.84rem", color: "var(--muted)" }}>
-              {session.status === "Failed" || session.status === "Expired"
+              {session.status === "Failed" || session.status === "Expired" || session.status === "Interrupted"
                 ? `Status: ${session.message ?? session.status}`
                 : waitingIndex === 0
                   ? PREPARING_LINE
