@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { auth, signIn, githubEnabled } from "@/auth";
+import { auth, signIn, githubEnabled, devLoginEnabled } from "@/auth";
 
 interface SignInPageProps {
   searchParams: Promise<{ callbackUrl?: string; error?: string }>;
@@ -56,6 +56,41 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
               Continue with GitHub
             </button>
           </form>
+        )}
+        {devLoginEnabled() && (
+          <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--border, #334155)" }}>
+            <p style={{ margin: "0 0 0.75rem", fontSize: "0.9rem", color: "var(--muted)" }}>
+              Dev login (local only)
+            </p>
+            <form
+              action={async (formData: FormData) => {
+                "use server";
+                const email = String(formData.get("email") ?? "").trim();
+                const name = String(formData.get("name") ?? "").trim();
+                await signIn("dev", { email, name, redirectTo: callbackUrl });
+              }}
+              style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}
+            >
+              <input
+                type="email"
+                name="email"
+                required
+                placeholder="dev@localhost"
+                aria-label="Email"
+                style={{ padding: "0.5rem 0.75rem", borderRadius: 6, border: "1px solid #475569", background: "transparent", color: "inherit" }}
+              />
+              <input
+                type="text"
+                name="name"
+                placeholder="Name (optional)"
+                aria-label="Name"
+                style={{ padding: "0.5rem 0.75rem", borderRadius: 6, border: "1px solid #475569", background: "transparent", color: "inherit" }}
+              />
+              <button type="submit" className="btn" style={{ width: "100%", fontSize: "0.95rem" }}>
+                Dev login
+              </button>
+            </form>
+          </div>
         )}
       </section>
       <p style={{ marginTop: "1rem" }}>

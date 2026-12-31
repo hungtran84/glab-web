@@ -24,10 +24,12 @@ export default auth(async (req) => {
   const res = NextResponse.next();
   const secret = process.env.AUTH_SECRET;
   if (email && secret) {
+    const provider = (req.auth as { provider?: string } | null)?.provider ?? "google";
     const token = await signIdentityToken(secret, {
       email,
       name: req.auth?.user?.name,
       sub: req.auth?.user?.id ?? email,
+      provider,
     });
     res.cookies.set(IDENTITY_COOKIE, token, {
       httpOnly: true,
