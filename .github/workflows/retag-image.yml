@@ -1,0 +1,39 @@
+name: retag-image
+
+# Adds a new tag to an existing image without rebuilding.
+# Manual only. Refuses to move a tag that already exists.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Existing tag or sha256 digest, for example sha-870f02b"
+        required: true
+      target:
+        description: "New tag, for example v0.1.0"
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  retag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retag
+        env:
+          IMAGE: ghcr.io/hungtran84/${{ github.event.repository.name }}
+          SOURCE: ${{ inputs.source }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if docker buildx imagetools inspect "$IMAGE:$TARGET" > /dev/null 2>&1; then
+            echo "Tag $TARGET already exists; refusing to move it"
+            exit 1
+          fi
+          case "$SOURCE" in
+            sha256:*) ref="$IMAGE@$SOURCE" ;;
+            *) ref="$IMAGE:$SOURCE" ;;
+          esac
+          docker buildx imagetools create --tag "$IMAGE:$TARGET" "$ref"
+          docker buildx imagetools inspect "$IMAGE:$TARGET" | head -3
