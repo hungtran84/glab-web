@@ -89,7 +89,7 @@ export default function LabCatalog() {
           <span className="badge">CKA &amp; CKS Practice Platform</span>
           <h1 style={{ margin: "0.5rem 0 0.35rem" }}>Kubernetes Hands-On Labs</h1>
           <p style={{ color: "var(--muted)", margin: 0, maxWidth: 680 }}>
-            Launch an on-demand single-node or multi-node Kubernetes cluster, solve exam-style tasks in the browser terminal, and verify your work automatically.
+            Launch an on-demand lab environment, solve exam-style tasks in the browser terminal, and verify your work automatically.
           </p>
         </div>
         {!loading && stats.total > 0 && (

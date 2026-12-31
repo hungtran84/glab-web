@@ -31,6 +31,34 @@ interface LabSession {
   expiresAt?: string;
 }
 
+// Light, generic waiting lines shown while a lab environment is being prepared.
+// Keep them neutral: no stack or lab-type details.
+const PREPARING_LINE = "Preparing your lab environment...";
+const WAITING_MESSAGES = [
+  "Warming up the servers...",
+  "Convincing the containers to cooperate...",
+  "Brewing coffee for the database...",
+  "Untangling YAML...",
+  "Teaching the bits to march in a straight line...",
+  "Politely asking the network to be nice...",
+  "Feeding the hamsters that power the servers...",
+  "Aligning the pixels...",
+  "Double-checking that everything is plugged in...",
+  "Almost there, putting on the finishing touches...",
+];
+const WAITING_ROTATE_MS = 3500;
+
+function connectedHint(exam: string | undefined): string {
+  switch ((exam ?? "").toLowerCase()) {
+    case "database":
+      return "Connected! You are in psql. Try: \l";
+    case "linux":
+      return "Connected! Try: ls -la";
+    default:
+      return "Connected! Try: kubectl get nodes";
+  }
+}
+
 interface CheckItem {
   name: string;
   passed: boolean;
@@ -127,6 +155,29 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [waitingIndex, setWaitingIndex] = useState(0);
+  const scenarioRef = useRef<ScenarioDetail | null>(null);
+  scenarioRef.current = scenario;
+
+  const waiting =
+    !!session && session.status !== "Ready" && session.status !== "Expired" && session.status !== "Failed";
+
+  useEffect(() => {
+    if (!waiting) {
+      setWaitingIndex(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setWaitingIndex((i) => i + 1);
+    }, WAITING_ROTATE_MS);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
+
+  // Mirror the rotating waiting line into the terminal.
+  useEffect(() => {
+    if (!waiting || waitingIndex === 0) return;
+    termRef.current?.writeln(WAITING_MESSAGES[(waitingIndex - 1) % WAITING_MESSAGES.length]);
+  }, [waiting, waitingIndex]);
 
   useEffect(() => {
     let active = true;
@@ -185,7 +236,7 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
 
       term.writeln("KubeLab Interactive Terminal");
       term.writeln(`Scenario: ${scenarioId}`);
-      term.writeln('Click "Start Lab" to launch your dedicated Kubernetes cluster.');
+      term.writeln('Click "Start Lab" to prepare your lab environment.');
 
       const onData = term.onData((data) => {
         const ws = wsRef.current;
@@ -251,14 +302,15 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${proto}//${window.location.host}/ws/labs/${encodeURIComponent(session.sessionId)}`;
     setWsState("connecting");
-    termRef.current?.writeln(`\r\nConnecting to cluster (${session.sessionId})...`);
+    termRef.current?.writeln("\r\nLab ready.");
+    termRef.current?.writeln("Connecting to your lab terminal...");
 
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {
       setWsState("connected");
-      termRef.current?.writeln("Connected! Try: kubectl get nodes\r\n");
+      termRef.current?.writeln(`${connectedHint(scenarioRef.current?.exam)}\r\n`);
       fitRef.current?.fit();
       sendResize();
       ws.send("\n");
@@ -311,7 +363,7 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
       const created = (await res.json()) as LabSession;
       setSession(created);
       termRef.current?.clear();
-      termRef.current?.writeln(`Provisioning dedicated Kubernetes cluster (${created.sessionId})... this takes ~25-45s.`);
+      termRef.current?.writeln(PREPARING_LINE);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to start lab");
     } finally {
@@ -423,13 +475,17 @@ export default function TerminalView({ scenarioId }: TerminalViewProps) {
             </button>
 
             <span className="badge" style={{ marginLeft: "auto" }}>
-              {session ? `${session.status} | WS: ${wsState}` : "Idle"}
+              {session ? `${session.status} | Terminal: ${waiting ? "waiting" : wsState}` : "Idle"}
             </span>
           </div>
 
-          {session?.message && session.status !== "Ready" && (
+          {session && session.status !== "Ready" && (
             <div style={{ marginTop: "0.55rem", fontSize: "0.84rem", color: "var(--muted)" }}>
-              Status: {session.message}
+              {session.status === "Failed" || session.status === "Expired"
+                ? `Status: ${session.message ?? session.status}`
+                : waitingIndex === 0
+                  ? PREPARING_LINE
+                  : WAITING_MESSAGES[(waitingIndex - 1) % WAITING_MESSAGES.length]}
             </div>
           )}
 
