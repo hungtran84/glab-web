@@ -15,7 +15,7 @@ export default async function UserMenu() {
   }
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+    <div className="user-menu" style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexShrink: 0 }}>
       <CoinBadge />
       <Link
         href="/profile"
@@ -40,7 +40,7 @@ export default async function UserMenu() {
             style={{ borderRadius: "50%" }}
           />
         ) : null}
-        <span>{user.name ?? user.email}</span>
+        <span className="user-menu-name">{user.name ?? user.email}</span>
       </Link>
       <form
         action={async () => {
@@ -57,6 +57,7 @@ export default async function UserMenu() {
             background: "transparent",
             color: "var(--text)",
             cursor: "pointer",
+            whiteSpace: "nowrap",
           }}
         >
           Sign out

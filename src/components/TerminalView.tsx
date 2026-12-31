@@ -5,6 +5,7 @@ import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import TurnstileWidget, { type TurnstileHandle } from "@/components/TurnstileWidget";
+import { parseInlineMarkdown, isInsufficientCoins } from "@/lib/ui-helpers";
 
 interface TerminalViewProps {
   scenarioId: string;
@@ -76,12 +77,10 @@ interface CheckResult {
 }
 
 function renderInlineCode(text: string) {
-  const parts = text.split(/(`[^`]+`)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
-      return <code key={idx}>{part.slice(1, -1)}</code>;
-    }
-    return <span key={idx}>{part}</span>;
+  return parseInlineMarkdown(text).map((seg, idx) => {
+    if (seg.type === "code") return <code key={idx}>{seg.value}</code>;
+    if (seg.type === "bold") return <strong key={idx}>{seg.value}</strong>;
+    return <span key={idx}>{seg.value}</span>;
   });
 }
 
@@ -138,7 +137,7 @@ function InstructionsMarkdown({ markdown }: { markdown: string }) {
     } else if (line.trim() !== "") {
       elements.push(
         <p key={i} style={{ margin: "0.4rem 0", fontSize: "0.88rem", lineHeight: 1.55, color: "var(--muted)" }}>
-          {renderInlineCode(line.replace(/\*\*(.*?)\*\*/g, "$1"))}
+          {renderInlineCode(line)}
         </p>
       );
     }
@@ -192,6 +191,9 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
 
   const waiting =
     !!session && session.status !== "Ready" && session.status !== "Expired" && session.status !== "Failed" && session.status !== "Interrupted";
+  const startDisabled =
+    busy || (session !== null && session.status !== "Expired" && session.status !== "Failed" && session.status !== "Interrupted");
+  const insufficientCoins = isInsufficientCoins(creditsEnabled, balance, scenario?.cost);
 
   useEffect(() => {
     if (session?.status === "Interrupted" || session?.status === "Failed") {
@@ -520,8 +522,8 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
                 }
                 void startLab();
               }}
-              disabled={busy || (session !== null && session.status !== "Expired" && session.status !== "Failed" && session.status !== "Interrupted")}
-              style={{ opacity: busy ? 0.6 : 1 }}
+              disabled={startDisabled}
+              style={{ opacity: startDisabled ? 0.45 : 1, cursor: startDisabled ? "not-allowed" : "pointer" }}
             >
               {busy
                 ? "Working..."
@@ -579,20 +581,34 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
                 fontSize: "0.86rem",
               }}
             >
-              <span>
-                Start this lab for <strong>{scenario.cost} coins</strong>?
-                {balance !== null && (
-                  <span style={{ color: "var(--muted)", marginLeft: "0.4rem" }}>
-                    (Balance: {balance} coins)
+              <div>
+                {insufficientCoins ? (
+                  <span style={{ color: "#fbbf24" }}>
+                    Not enough coins: this lab costs <strong>{scenario.cost} coins</strong>, and your balance is{" "}
+                    <strong>{balance} {balance === 1 ? "coin" : "coins"}</strong>.
+                  </span>
+                ) : (
+                  <span>
+                    Start this lab for <strong>{scenario.cost} coins</strong>?
+                    {balance !== null && (
+                      <span style={{ color: "var(--muted)", marginLeft: "0.4rem" }}>
+                        (Balance: {balance} coins)
+                      </span>
+                    )}
                   </span>
                 )}
-              </span>
+              </div>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <button
                   type="button"
                   className="btn"
-                  style={{ marginTop: 0, padding: "0.35rem 0.75rem" }}
-                  disabled={busy}
+                  style={{
+                    marginTop: 0,
+                    padding: "0.35rem 0.75rem",
+                    opacity: busy || insufficientCoins ? 0.45 : 1,
+                    cursor: busy || insufficientCoins ? "not-allowed" : "pointer",
+                  }}
+                  disabled={busy || insufficientCoins}
                   onClick={() => void startLab()}
                 >
                   Confirm (−{scenario.cost} coins)

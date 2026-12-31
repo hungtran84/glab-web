@@ -156,3 +156,12 @@ pre code {
   color: var(--accent);
   border-color: rgba(56, 189, 248, 0.5);
 }
+
+@media (max-width: 560px) {
+  .user-menu-name {
+    display: none;
+  }
+  .user-menu {
+    gap: 0.4rem !important;
+  }
+}

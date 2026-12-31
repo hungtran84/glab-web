@@ -115,7 +115,7 @@ export default function LabCatalog() {
         }}
       >
         <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-          {["ALL", "CKA", "CKS"].map((exam) => (
+          {["ALL", "CKA", "CKS", "Linux", "Database"].map((exam) => (
             <button
               key={exam}
               type="button"
@@ -227,9 +227,9 @@ export default function LabCatalog() {
               </p>
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "0.5rem", borderTop: "1px solid var(--border)" }}>
-              <code style={{ fontSize: "0.76rem", color: "var(--muted)" }}>{scenario.id}</code>
-              <Link className="btn" href={`/terminal?scenario=${encodeURIComponent(scenario.id)}`}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", paddingTop: "0.5rem", borderTop: "1px solid var(--border)" }}>
+              <code style={{ fontSize: "0.76rem", color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{scenario.id}</code>
+              <Link className="btn" style={{ whiteSpace: "nowrap", flexShrink: 0 }} href={`/terminal?scenario=${encodeURIComponent(scenario.id)}`}>
                 Start Lab
               </Link>
             </div>

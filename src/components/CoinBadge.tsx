@@ -15,7 +15,11 @@ export default function CoinBadge() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/me", { cache: "no-store" });
+      let res = await fetch("/api/v1/me", { cache: "no-store" });
+      if (res.status === 401) {
+        await fetch("/", { cache: "no-store" }).catch(() => {});
+        res = await fetch("/api/v1/me", { cache: "no-store" });
+      }
       if (!res.ok) return;
       const data = (await res.json()) as MeResponse;
       if (data.enabled && typeof data.user?.balance === "number") {
@@ -55,6 +59,8 @@ export default function CoinBadge() {
         fontSize: "0.82rem",
         fontWeight: 600,
         textDecoration: "none",
+        whiteSpace: "nowrap",
+        flexShrink: 0,
       }}
     >
       <span>{balance}</span>

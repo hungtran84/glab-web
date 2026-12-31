@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { IDENTITY_COOKIE, IDENTITY_TTL_SECONDS, signIdentityToken } from "@/lib/identity";
 import { auth, signIn, githubEnabled, devLoginEnabled } from "@/auth";
 
 interface SignInPageProps {
@@ -67,7 +69,25 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
                 "use server";
                 const email = String(formData.get("email") ?? "").trim();
                 const name = String(formData.get("name") ?? "").trim();
-                await signIn("dev", { email, name, redirectTo: callbackUrl });
+                await signIn("dev", { email, name, redirect: false });
+                if (process.env.AUTH_SECRET) {
+                  const token = await signIdentityToken(process.env.AUTH_SECRET, {
+                    email,
+                    name: name || email.split("@")[0],
+                    sub: email.toLowerCase(),
+                    provider: "dev",
+                  });
+                  const jar = await cookies();
+                  const secure = (process.env.AUTH_URL ?? "").startsWith("https://");
+                  jar.set(IDENTITY_COOKIE, token, {
+                    httpOnly: true,
+                    secure,
+                    sameSite: "lax",
+                    path: "/",
+                    maxAge: IDENTITY_TTL_SECONDS,
+                  });
+                }
+                redirect(callbackUrl);
               }}
               style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}
             >
