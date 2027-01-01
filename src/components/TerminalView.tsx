@@ -53,17 +53,6 @@ const WAITING_MESSAGES = [
 ];
 const WAITING_ROTATE_MS = 3500;
 
-function connectedHint(exam: string | undefined): string {
-  switch ((exam ?? "").toLowerCase()) {
-    case "database":
-      return "Connected! You are in psql. Try: \l";
-    case "linux":
-      return "Connected! Try: ls -la";
-    default:
-      return "Connected! Try: kubectl get nodes";
-  }
-}
-
 interface CheckItem {
   name: string;
   passed: boolean;
@@ -159,8 +148,6 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
   const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [waitingIndex, setWaitingIndex] = useState(0);
-  const scenarioRef = useRef<ScenarioDetail | null>(null);
-  scenarioRef.current = scenario;
   const turnstileEnabled = !!turnstile?.enabled && !!turnstile.siteKey;
   const turnstileRef = useRef<TurnstileHandle | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -212,12 +199,6 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
     }, WAITING_ROTATE_MS);
     return () => window.clearInterval(timer);
   }, [waiting]);
-
-  // Mirror the rotating waiting line into the terminal.
-  useEffect(() => {
-    if (!waiting || waitingIndex === 0) return;
-    termRef.current?.writeln(WAITING_MESSAGES[(waitingIndex - 1) % WAITING_MESSAGES.length]);
-  }, [waiting, waitingIndex]);
 
   useEffect(() => {
     let active = true;
@@ -344,15 +325,13 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${proto}//${window.location.host}/ws/labs/${encodeURIComponent(session.sessionId)}`;
     setWsState("connecting");
-    termRef.current?.writeln("\r\nLab ready.");
-    termRef.current?.writeln("Connecting to your lab terminal...");
+    termRef.current?.clear();
 
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {
       setWsState("connected");
-      termRef.current?.writeln(`${connectedHint(scenarioRef.current?.exam)}\r\n`);
       fitRef.current?.fit();
       sendResize();
       ws.send("\n");
@@ -428,8 +407,9 @@ export default function TerminalView({ scenarioId, turnstile }: TerminalViewProp
       setConfirmStart(false);
       void refreshBalance();
       window.dispatchEvent(new Event("kubelab:balance-changed"));
+      // The terminal stays empty while provisioning; progress is shown only
+      // in the status line under the buttons.
       termRef.current?.clear();
-      termRef.current?.writeln(PREPARING_LINE);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to start lab");
     } finally {

@@ -17,10 +17,13 @@ interface TurnstileApi {
       sitekey: string;
       action: string;
       theme?: "light" | "dark" | "auto";
+      appearance?: "always" | "execute" | "interaction-only";
       callback: (token: string) => void;
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
       "timeout-callback"?: () => void;
+      "before-interactive-callback"?: () => void;
+      "after-interactive-callback"?: () => void;
     },
   ) => WidgetId;
   reset: (widgetId?: WidgetId) => void;
@@ -50,6 +53,9 @@ const TurnstileWidget = forwardRef<TurnstileHandle, Props>(function TurnstileWid
   const widgetId = useRef<WidgetId | null>(null);
   const tokenRef = useRef("");
   const [failed, setFailed] = useState(false);
+  // With appearance "interaction-only" the widget stays invisible unless
+  // Cloudflare asks the visitor to interact; only then do we reserve space.
+  const [interactive, setInteractive] = useState(false);
 
   const setToken = useCallback(
     (token: string) => {
@@ -65,6 +71,9 @@ const TurnstileWidget = forwardRef<TurnstileHandle, Props>(function TurnstileWid
       sitekey: siteKey,
       action: TURNSTILE_ACTION,
       theme: "dark",
+      appearance: "interaction-only",
+      "before-interactive-callback": () => setInteractive(true),
+      "after-interactive-callback": () => setInteractive(false),
       callback: (token) => {
         setFailed(false);
         setToken(token);
@@ -111,7 +120,16 @@ const TurnstileWidget = forwardRef<TurnstileHandle, Props>(function TurnstileWid
         onReady={renderWidget}
         onError={() => setFailed(true)}
       />
-      <div ref={containerRef} data-testid="turnstile-widget" style={{ marginTop: "0.65rem" }} />
+      <div
+        ref={containerRef}
+        data-testid="turnstile-widget"
+        data-interactive={interactive ? "true" : "false"}
+        style={
+          interactive
+            ? { marginTop: "0.65rem" }
+            : { height: 0, overflow: "hidden", margin: 0, padding: 0 }
+        }
+      />
       {failed && (
         <div style={{ marginTop: "0.35rem", color: "var(--muted)", fontSize: "0.82rem" }}>
           Verification could not load. Please reload the page.
