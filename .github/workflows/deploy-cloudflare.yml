@@ -1,0 +1,46 @@
+name: Deploy Cloudflare Worker
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'open-next.config.ts'
+      - 'wrangler.jsonc'
+      - '.github/workflows/deploy-cloudflare.yml'
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: glab-web-cloudflare-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "9f07d463a3c9c47054ab25b7b749abac"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Build for Cloudflare Workers (OpenNext)
+        run: npm run cf:build
+      - name: Dry-run on PR
+        if: github.event_name == 'pull_request'
+        run: npx wrangler deploy --dry-run
+      - name: Deploy Worker
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: npx wrangler deploy
